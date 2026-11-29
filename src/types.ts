@@ -4,6 +4,8 @@ export interface VideoMedia {
   url: string
   /** Resolution parsed from the encode tag (e.g. 720). 0 when unknown. */
   res: number
+  /** True for a video-only file (no audio track). */
+  silent?: boolean
 }
 
 export interface ThumbMedia {

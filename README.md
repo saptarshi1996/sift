@@ -15,7 +15,7 @@ npm run test:watch  # re-run tests as you edit
 npm run preview     # serve the production build
 ```
 
-Git hooks (husky, installed by `npm install`): **pre-commit** runs lint and a build, **pre-push** runs the tests. The deploy workflow runs lint, tests and the build, so a failing test also blocks a deploy.
+Git hooks (husky, installed by `npm install`): **pre-commit** runs lint, **pre-push** runs a type check and the tests. The deploy workflow runs lint, tests and the build, so a failing test also blocks a deploy.
 
 ## How it works
 

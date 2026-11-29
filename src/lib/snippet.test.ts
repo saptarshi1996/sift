@@ -301,6 +301,76 @@ describe('story pages', () => {
     })
   })
 
+  describe('story pages of the other shape (video and photo objects, no reel)', () => {
+    const page = (...nodes: unknown[]) => JSON.stringify({ data: { bucket: { id: '555', nodes } } })
+    const vid = (id: string) => ({
+      id,
+      __typename: 'Video',
+      playable_url: `https://cdn.example.test/v/${id}-sd.mp4`,
+      playable_url_quality_hd: `https://cdn.example.test/v/${id}-hd.mp4`,
+      previewImage: { uri: cdn(`${id}-cover`) },
+      image: { width: 1080, height: 1920 },
+    })
+    const photo = (id: string) => ({ id, __typename: 'Photo', image: { uri: cdn(id), width: 960, height: 1280 } })
+
+    it('sends videos (HD first) and photos as slides readable by extractMedia', async () => {
+      const { opened, alerts } = await run('/stories/555/9/', [json(page(vid('a'), photo('b'), vid('a')))])
+      expect(alerts).toEqual([])
+      const slides = extractMedia(received(opened).data)
+      expect(slides.map((s) => s.type)).toEqual(['video', 'image'])
+      expect(slides[0].video?.url).toBe('https://cdn.example.test/v/a-hd.mp4')
+      expect(slides[0].thumbnail?.url).toBe(cdn('a-cover'))
+      expect(slides[1].thumbnail).toMatchObject({ url: cdn('b'), width: 960, height: 1280 })
+      expect(slides[0].thumbnail).toMatchObject({ width: 1080, height: 1920 })
+    })
+
+    it('still finds the slides when the id in the address names the owner, not an object that holds them', async () => {
+      const data = JSON.stringify({ owner: { id: '555', name: 'x' }, bucket: { nodes: [vid('a'), photo('b')] } })
+      const { opened } = await run('/stories/555/9/', [json(data)])
+      expect(extractMedia(received(opened).data)).toHaveLength(2)
+    })
+
+    it('fetches the page again when the live page holds only the slide on screen, and uses the fuller one', async () => {
+      const { opened, fetches } = await run('/stories/555/9/', [json(page(photo('c')))], html(json(page(vid('a'), photo('b'), photo('c')))))
+      expect(fetches).toBe(1)
+      expect(extractMedia(received(opened).data)).toHaveLength(3)
+    })
+
+    it('keeps the live slides when the fetched page holds fewer or the fetch fails', async () => {
+      const live = [json(page(vid('a'), photo('b')))]
+      const fewer = await run('/stories/555/9/', live, html(json(page(photo('b')))))
+      expect(extractMedia(received(fewer.opened).data)).toHaveLength(2)
+      const failed = await run('/stories/555/9/', live)
+      expect(extractMedia(received(failed.opened).data)).toHaveLength(2)
+      expect(failed.alerts).toEqual([])
+    })
+
+    it('alerts and closes the window when neither the live page nor the fetched page holds any media', async () => {
+      const { opened, alerts, closed } = await run('/stories/555/9/', [json('{"other":1}')], html(json('{"other":2}')))
+      expect(opened).toEqual([])
+      expect(messages(alerts)).toEqual(['Story data not found. Reload the story page and try again.'])
+      expect(closed).toBe(1)
+    })
+
+    it('reads a story made only of photos, even when no object holds the id in the address', async () => {
+      const data = JSON.stringify({ nodes: [photo('a'), photo('b')] })
+      const { opened } = await run('/stories/555/9/', [json(data)], html(json(data)))
+      expect(extractMedia(received(opened).data).map((s) => s.type)).toEqual(['image', 'image'])
+    })
+
+    it('skips a video with no file and a photo with no image', async () => {
+      const data = JSON.stringify({ nodes: [{ id: 'v', __typename: 'Video' }, { id: 'p', __typename: 'Photo' }, photo('ok')] })
+      const { opened } = await run('/stories/555/9/', [json(data)], html(json(data)))
+      expect(extractMedia(received(opened).data)).toHaveLength(1)
+    })
+
+    it('reads only the bucket named in the address when the page holds several', async () => {
+      const other = JSON.stringify({ data: { bucket: { id: '777', nodes: [vid('z')] } } })
+      const { opened } = await run('/stories/555/9/', [json(other), json(page(photo('b')))])
+      expect(extractMedia(received(opened).data)).toHaveLength(1)
+    })
+  })
+
   it('uses the first reel when the page lists several', async () => {
     const text = JSON.stringify({
       reels_media: [{ items: [story('first', 720)] }, { items: [story('second', 720), story('third', 720)] }],
@@ -340,6 +410,96 @@ describe('story pages', () => {
       expect((await run('/stories/someuser/', stale(undefined))).opened).toHaveLength(1)
       expect((await run('/stories/someuser/', stale({}))).opened).toHaveLength(1)
     })
+  })
+})
+
+describe('reel pages of the other shape (a video with progressive_urls, no code)', () => {
+  const reelVideo = (id: string, w: number, h: number) => ({
+    id,
+    __typename: 'Video',
+    width: w,
+    height: h,
+    preferred_thumbnail: { image: { uri: cdn(`${id}-cover`) } },
+    videoDeliveryResponseFragment: {
+      id: 'x',
+      videoDeliveryResponseResult: {
+        progressive_urls: [
+          { progressive_url: `https://cdn.example.test/v/${id}-sd.mp4`, metadata: { quality: 'SD' } },
+          { progressive_url: `https://cdn.example.test/v/${id}-hd.mp4`, metadata: { quality: 'HD' } },
+        ],
+      },
+    },
+  })
+  const page = (...vids: unknown[]) => JSON.stringify({ data: { video: vids } })
+  // The page's DASH manifest: video-only streams (xml-escaped urls) and an audio track.
+  const rep = (label: number, kind = 'video') =>
+    `<Representation id="r${label}" mimeType="${kind}/mp4" height="${label}" FBQualityLabel="${label}p"><BaseURL>https://cdn.example.test/d/${label}.mp4?a=1&amp;b=2</BaseURL></Representation>`
+  const withDash = (v: ReturnType<typeof reelVideo>, ...labels: number[]) => {
+    v.videoDeliveryResponseFragment.videoDeliveryResponseResult = {
+      ...v.videoDeliveryResponseFragment.videoDeliveryResponseResult,
+      dash_manifests: [{ manifest_xml: `<MPD>${labels.map((l) => rep(l)).join('')}${rep(0, 'audio')}</MPD>` }],
+    } as never
+    return v
+  }
+  const efg = (res: number) => `?efg=${encodeURIComponent(btoa(JSON.stringify({ vencode_tag: `xpv_progressive.X..C3.${res}.dash` })))}`
+  const taggedHd = (v: ReturnType<typeof reelVideo>, res: number) => {
+    v.videoDeliveryResponseFragment.videoDeliveryResponseResult.progressive_urls[1].progressive_url += efg(res)
+    return v
+  }
+
+  it('sends the video named in the address, HD first, with its cover', async () => {
+    const { opened, alerts } = await run('/reel/111/', [json(page(reelVideo('222', 480, 848), reelVideo('111', 1080, 1920)))])
+    expect(alerts).toEqual([])
+    const slides = postSlides(opened)
+    expect(slides).toHaveLength(1)
+    expect(slides[0].video?.url).toBe('https://cdn.example.test/v/111-hd.mp4')
+    expect(slides[0].thumbnail).toMatchObject({ url: cdn('111-cover'), width: 1080, height: 1920 })
+  })
+
+  it('adds the sharpest video-only stream as a second, silent slide when it beats the file with sound', async () => {
+    const v = withDash(taggedHd(reelVideo('111', 1080, 1920), 720), 360, 1080, 720)
+    const { opened } = await run('/reel/111/', [json(page(v))])
+    const slides = postSlides(opened)
+    expect(slides.map((s) => [s.video?.res, s.video?.silent ?? false])).toEqual([
+      [720, false],
+      [1080, true],
+    ])
+    expect(slides[1].video?.url).toBe('https://cdn.example.test/d/1080.mp4?a=1&b=2') // the xml escape is undone
+    expect(slides[1].thumbnail?.url).toBe(cdn('111-cover'))
+  })
+
+  it('adds no silent slide when the file with sound is as sharp as any stream', async () => {
+    const v = withDash(taggedHd(reelVideo('111', 1080, 1920), 1080), 720, 1080)
+    expect(postSlides((await run('/reel/111/', [json(page(v))])).opened)).toHaveLength(1)
+    expect(postSlides((await run('/reel/111/', [json(page(reelVideo('111', 1080, 1920)))])).opened)).toHaveLength(1)
+  })
+
+  it('alerts when the reel has no playable files (nothing to send)', async () => {
+    const v = reelVideo('111', 1080, 1920)
+    v.videoDeliveryResponseFragment.videoDeliveryResponseResult.progressive_urls = []
+    const { opened, alerts } = await run('/reel/111/', [json(page(v))])
+    expect(opened).toEqual([])
+    expect(messages(alerts)).toEqual(['Post data not found. Reload the post page and try again.'])
+  })
+
+  it('still sends the video when the reel has no cover', async () => {
+    const v = reelVideo('111', 1080, 1920) as Record<string, unknown>
+    delete v.preferred_thumbnail
+    const [slide] = postSlides((await run('/reel/111/', [json(page(v))])).opened)
+    expect(slide.video?.url).toBe('https://cdn.example.test/v/111-hd.mp4')
+    expect(slide.thumbnail).toBeNull()
+  })
+
+  it('fetches the page again when the live page does not hold the reel', async () => {
+    const { opened, fetches } = await run('/reel/111/', [json('{"other":1}')], html(json(page(reelVideo('111', 1080, 1920)))))
+    expect(fetches).toBe(1)
+    expect(postSlides(opened)[0].video?.url).toBe('https://cdn.example.test/v/111-hd.mp4')
+  })
+
+  it('does not take another reel on the page', async () => {
+    const { opened, alerts } = await run('/reel/333/', [json(page(reelVideo('222', 480, 848)))])
+    expect(opened).toEqual([])
+    expect(messages(alerts)).toEqual(['Post data not found. Reload the post page and try again.'])
   })
 })
 

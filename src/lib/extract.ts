@@ -2,6 +2,9 @@ import type { Slide, ThumbMedia, VideoMedia } from '../types.ts'
 
 interface RawVideo {
   url?: string
+  /** Set by the bookmarklet when the url carries no encode tag to read it from. */
+  res?: number
+  silent?: boolean
 }
 interface RawCandidate {
   url?: string
@@ -62,8 +65,8 @@ export function resolution(url: string): number {
 function bestVideo(item: RawItem): VideoMedia | null {
   const [v] = (item.video_versions ?? [])
     .filter((x): x is RawVideo & { url: string } => Boolean(x && x.url))
-    .sort((a, b) => resolution(b.url) - resolution(a.url)) // stable: ties keep page order
-  return v ? { url: v.url, res: resolution(v.url) } : null
+    .sort((a, b) => (b.res ?? resolution(b.url)) - (a.res ?? resolution(a.url))) // stable: ties keep page order
+  return v ? { url: v.url, res: v.res ?? resolution(v.url), ...(v.silent ? { silent: true } : {}) } : null
 }
 
 function bestThumb(item: RawItem): ThumbMedia | null {

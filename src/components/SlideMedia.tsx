@@ -49,9 +49,7 @@ export default function SlideMedia({ slide, kind }: { slide: Slide; kind: Kind }
   const isVideo = kind === 'video' && slide.video
   const dims = slide.thumbnail?.width && slide.thumbnail.height ? ` · ${slide.thumbnail.width}×${slide.thumbnail.height}` : ''
   const chip = isVideo
-    ? slide.video?.res
-      ? `Video · ${slide.video.res}p`
-      : 'Video'
+    ? (slide.video?.res ? `Video · ${slide.video.res}p` : 'Video') + (slide.video?.silent ? ' · no sound' : '')
     : `${slide.video ? 'Thumbnail' : 'Image'}${dims}`
 
   const play = () => {

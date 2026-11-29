@@ -265,3 +265,17 @@ describe('extractAny', () => {
     expect(extractAny(page([]))).toEqual([])
   })
 })
+
+describe('extractAny: videos the bookmarklet marks', () => {
+  it('uses the given resolution when the url has no encode tag, and keeps the silent mark', () => {
+    const json = JSON.stringify({
+      items: [{ carousel_media: [{ video_versions: [{ url: 'https://cdn.example.test/a.mp4', res: 1080, silent: true }] }] }],
+    })
+    expect(extractAny(json)[0].video).toEqual({ url: 'https://cdn.example.test/a.mp4', res: 1080, silent: true })
+  })
+
+  it('leaves the mark off ordinary videos', () => {
+    const json = JSON.stringify({ items: [{ video_versions: [{ url: 'https://cdn.example.test/a.mp4' }] }] })
+    expect(extractAny(json)[0].video).toEqual({ url: 'https://cdn.example.test/a.mp4', res: 0 })
+  })
+})

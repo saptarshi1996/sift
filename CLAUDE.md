@@ -23,7 +23,7 @@ npm run test:watch
 
 Always run `npm run lint`, `npm test` and `npm run build` after changes. The pure logic in `src/lib` has unit tests; UI behavior is verified in a browser (see "Testing").
 
-**Git hooks** (husky, `.husky/`, installed by the `prepare` script): `pre-commit` runs `npm run lint` and `npm run build`; `pre-push` runs `npm test`. Don't bypass them with `--no-verify`; fix the failure instead. Same setup as the sibling `toolshed` project.
+**Git hooks** (husky, `.husky/`, installed by the `prepare` script): `pre-commit` runs `npm run lint`; `pre-push` runs `npx tsc -b` (type check) and `npm test`. The build is left to CI (the deploy workflow runs lint, tests and the build). Don't bypass them with `--no-verify`; fix the failure instead. Same setup as the sibling `toolshed` project.
 
 ## Deploy
 
