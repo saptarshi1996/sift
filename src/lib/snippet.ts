@@ -19,6 +19,9 @@
  * - Other reels: the video whose `id` is the id in the address, from `videoDeliveryResponseFragment`
  *   (`progressive_urls`, HD first, a single file with sound; plus the sharpest video-only DASH stream as a second item marked `silent` when it beats the progressive one; the page also preloads the next reel, so the
  *   id picks the right one) with `preferred_thumbnail.image.uri` as the cover. Checked against one saved page.
+ * - Profile page (`/<name>/`): the profile picture, an <img> on the live page whose alt holds the name, the
+ *   widest one (1080x1080 with no size limit on the link, on the page it was checked against; the page as sent
+ *   holds only a 150x150 one, so there is no fetch fallback). Sent as a one-item post.
  * - Post images: the first candidate is the original size and carries no width/height, so it is
  *   labelled with the item's original_width/original_height. If candidates do carry sizes, the
  *   largest one is used.
@@ -98,6 +101,11 @@ export function buildBookmarklet(siftUrl: string): string {
     // what a list of scripts holds, for the failure alert: how many JSON scripts, how many mention the story data
     "const cnt=(sc,n)=>[...sc].filter(s=>s.type==='application/json'&&s.textContent.includes(n)).length;" +
     "const D=sc=>'json='+cnt(sc,'')+' stories='+cnt(sc,'reels_media');" +
+    // a profile page (one path segment): its picture is an <img> on the live page, already at full size, so it is
+    // sent as it is (no fetch: the page as sent holds only a small one); if there is no such picture, carry on
+    "const pm=location.pathname.match(/^\\/([\\w.]+)\\/?$/);" +
+    "if(pm){const nm=pm[1].toLowerCase();const im=[...document.images].filter(i=>i.naturalWidth&&i.alt.toLowerCase().includes(nm)).sort((a,b)=>b.naturalWidth-a.naturalWidth)[0];" +
+    "if(im){window.open(to({kind:'post',json:JSON.stringify({items:[{carousel_media:[{video_versions:[],image_versions2:{candidates:[{url:im.currentSrc||im.src,width:im.naturalWidth,height:im.naturalHeight}]}}]}]})}));return}}" +
     'const r=attempt(document.scripts);' +
     'if(!r.error&&!r.more){window.open(to(r));return}' +
     'if(r.error&&!r.retry){alert(r.error);return}' +

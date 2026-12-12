@@ -16,6 +16,7 @@ const logoutImage = (name: string, w: number, h: number) => ({
 })
 
 type Script = { type: string; text: string }
+type FakeImage = { alt: string; src: string; naturalWidth: number; naturalHeight: number }
 const json = (text: string): Script => ({ type: 'application/json', text })
 /** A page's HTML as the server sends it: the JSON scripts a fetch of the page would return. */
 const html = (...scripts: Script[]) =>
@@ -36,7 +37,12 @@ interface Result {
  * Runs the bookmarklet the way the browser would, against a fake page: `scripts` is what the live
  * page holds, `fetched` is the HTML a fetch of the page returns (or an Error to make it fail).
  */
-async function run(path: string, scripts: Script[], fetched: string | Error = new Error('offline')): Promise<Result> {
+async function run(
+  path: string,
+  scripts: Script[],
+  fetched: string | Error = new Error('offline'),
+  images: FakeImage[] = [],
+): Promise<Result> {
   const result: Result = { opened: [], alerts: [], fetches: 0, closed: 0 }
   const href = buildBookmarklet(SIFT)
   expect(href.startsWith('javascript:')).toBe(true)
@@ -80,7 +86,10 @@ async function run(path: string, scripts: Script[], fetched: string | Error = ne
   }
   new Function('location', 'document', 'alert', 'window', 'btoa', 'fetch', 'DOMParser', code)(
     { pathname: path, href: `https://page.example.test${path}` },
-    { scripts: scripts.map((s) => ({ type: s.type, textContent: s.text })) },
+    {
+      scripts: scripts.map((s) => ({ type: s.type, textContent: s.text })),
+      images: images.map((i) => ({ ...i, currentSrc: i.src })),
+    },
     (s: string) => result.alerts.push(s),
     window,
     (s: string) => globalThis.btoa(s),
@@ -579,6 +588,47 @@ describe('when the live page does not hold the data (opened by clicking inside t
     const { opened, alerts } = await run('/p/Cnew/', home, html(json(post('Cother', 'x'))))
     expect(opened).toEqual([])
     expect(messages(alerts)).toEqual(['Post data not found. Reload the post page and try again.'])
+  })
+})
+
+describe('profile pages (the picture is an <img> on the live page)', () => {
+  const img = (alt: string, n: number): FakeImage => ({ alt, src: cdn(`pic${n}`), naturalWidth: n, naturalHeight: n })
+
+  it('sends the widest picture whose alt names the user, at its natural size', async () => {
+    const r = await run('/some.user/', [], undefined, [
+      img("viewer's profile picture", 1080),
+      img("some.user's profile picture", 150),
+      img("Some.User's profile picture", 1080),
+    ])
+    const [s] = postSlides(r.opened)
+    expect(postSlides(r.opened)).toHaveLength(1)
+    expect(s.thumbnail).toMatchObject({ url: cdn('pic1080'), width: 1080, height: 1080 })
+    expect(s.video).toBeNull()
+    expect(r.fetches).toBe(0)
+  })
+
+  it('works without a trailing slash', async () => {
+    const r = await run('/some.user', [], undefined, [img("some.user's profile picture", 320)])
+    expect(postSlides(r.opened)[0].thumbnail?.width).toBe(320)
+  })
+
+  it('ignores pictures that have not loaded', async () => {
+    const r = await run('/some.user/', [], undefined, [img("some.user's profile picture", 0)])
+    expect(r.opened).toHaveLength(0)
+    expect(messages(r.alerts)).toEqual(['Open a post or story page first.'])
+  })
+
+  it('does nothing special when no picture names the user', async () => {
+    const r = await run('/explore/', [], undefined, [img("viewer's profile picture", 1080)])
+    expect(r.opened).toHaveLength(0)
+    expect(messages(r.alerts)).toEqual(['Open a post or story page first.'])
+  })
+
+  it('leaves post pages alone', async () => {
+    const r = await run('/p/ABC/', [json(JSON.stringify({ code: 'ABC', ...logoutImage('a', 1000, 1000) }))], undefined, [
+      img("abc's profile picture", 1080),
+    ])
+    expect(postSlides(r.opened)[0].thumbnail?.width).toBe(1000)
   })
 })
 
