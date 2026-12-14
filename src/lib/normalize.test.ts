@@ -192,3 +192,10 @@ describe('normalizePostUrl', () => {
     expect(normalizePostUrl(`ftp://www.${HOST}/p/Cabc123/`)).toEqual(error('That is not a supported link.'))
   })
 })
+
+describe('a scheme with nothing after it', () => {
+  it('is rejected as not a valid link', () => {
+    expect(normalizeStoryUrl('https://')).toEqual(error('That does not look like a valid link.'))
+    expect(normalizePostUrl('https://')).toEqual(error('That does not look like a valid link.'))
+  })
+})

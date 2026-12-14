@@ -279,3 +279,29 @@ describe('extractAny: videos the bookmarklet marks', () => {
     expect(extractAny(json)[0].video).toEqual({ url: 'https://cdn.example.test/a.mp4', res: 0 })
   })
 })
+
+describe('extractMedia: rarely hit paths', () => {
+  it('reads a video with an encode tag that names no resolution as unknown (0p)', () => {
+    const noRes = `https://cdn.example.test/v/a.mp4?efg=${encodeURIComponent(btoa(JSON.stringify({ other: 1 })))}&oe=1`
+    const [s] = extractMedia(page([{ video_versions: [{ url: noRes }], image_versions2: candidates(['a', 640, 1136]) }]))
+    expect(s.video).toMatchObject({ url: noRes, res: 0 })
+  })
+
+  it('reads a video whose efg is not valid base64 JSON as unknown (0p)', () => {
+    const bad = 'https://cdn.example.test/v/a.mp4?efg=@@@&oe=1'
+    const [s] = extractMedia(page([{ video_versions: [{ url: bad }], image_versions2: candidates(['a', 640, 1136]) }]))
+    expect(s.video?.res).toBe(0)
+  })
+
+  it('still picks the sized candidate when others carry no width or height', () => {
+    const items = [
+      {
+        image_versions2: {
+          candidates: [{ url: image('nosize') }, { url: image('big'), width: 1000, height: 1000 }, { url: image('half'), width: 500 }],
+        },
+      },
+    ]
+    const [s] = extractMedia(page(items))
+    expect(s.thumbnail?.url).toBe(image('big'))
+  })
+})

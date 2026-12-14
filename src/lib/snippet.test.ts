@@ -624,6 +624,16 @@ describe('profile pages (the picture is an <img> on the live page)', () => {
     expect(messages(r.alerts)).toEqual(['Open a post or story page first.'])
   })
 
+  it('on your own profile, takes the big header picture, not the small sidebar one', async () => {
+    const r = await run('/me/', [], undefined, [img("me's profile picture", 20), img("me's profile picture", 1080)])
+    expect(postSlides(r.opened)[0].thumbnail?.width).toBe(1080)
+  })
+
+  it('finds the picture when the alt text is in another language', async () => {
+    const r = await run('/some.user/', [], undefined, [img('Photo de profil de some.user', 1080)])
+    expect(postSlides(r.opened)[0].thumbnail?.width).toBe(1080)
+  })
+
   it('leaves post pages alone', async () => {
     const r = await run('/p/ABC/', [json(JSON.stringify({ code: 'ABC', ...logoutImage('a', 1000, 1000) }))], undefined, [
       img("abc's profile picture", 1080),
