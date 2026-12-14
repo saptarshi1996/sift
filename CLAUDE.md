@@ -15,13 +15,14 @@ npm run lint      # eslint (react-hooks v7 rules are strict)
 ```
 
 ```bash
-npm test          # vitest run (unit tests for src/lib)
+npm test          # vitest run (src/lib in plain Node, components and App in jsdom)
 npm run test:watch
+npm run coverage  # same, with a v8 coverage table
 ```
 
 **Node:** `.nvmrc` is `24` to match the deploy workflow (`node-version: 24`). Tests, `tsc` and the build were checked on Node 24 as well as the user's local Node 26.
 
-Always run `npm run lint`, `npm test` and `npm run build` after changes. The pure logic in `src/lib` has unit tests; UI behavior is verified in a browser (see "Testing").
+Always run `npm run lint`, `npm test` and `npm run build` after changes. The pure logic in `src/lib` has unit tests, and the components, the hook and `App.tsx` have jsdom tests (see "Testing"); look and layout are still checked in a browser.
 
 **Git hooks** (husky, `.husky/`, installed by the `prepare` script): `pre-commit` runs `npm run lint`; `pre-push` runs `npx tsc -b` (type check) and `npm test`. The build is left to CI (the deploy workflow runs lint, tests and the build). Don't bypass them with `--no-verify`; fix the failure instead. Same setup as the sibling `toolshed` project.
 
@@ -137,7 +138,7 @@ No `view-source:` and no pasting: **one tab and one bookmark serve stories, post
 
 ## Testing
 
-**Unit tests** (vitest, colocated as `src/lib/*.test.ts`, run in a plain Node environment, no jsdom):
+**Unit tests** (vitest, colocated as `src/lib/*.test.ts`, run in a plain Node environment, no jsdom). Coverage was brought to 100% of lines and functions (about 97% of branches; what is left are defensive branches such as an unreachable non-array result in `extractArray`); `npm run coverage` prints the table:
 
 - `normalize.test.ts` covers `normalizeStoryUrl`: usernames, `@name`, whitespace and case, the 30-character limit, `view-source:` prefixes, profile links in every shape (scheme, `www`/`m.`, queries, fragments, `/_u/` deep links), story/highlight links kept as given, non-profile paths, the bare home page, look-alike hosts, other schemes.
 - `route.test.ts` covers `pathForTool` and `toolIdFromPath` (both bases, trailing slash, unknown and wrong-case paths, round trip).
@@ -146,9 +147,19 @@ No `view-source:` and no pasting: **one tab and one bookmark serve stories, post
 - `extract.test.ts` covers `extractArray` (nesting, brackets and escaped quotes in strings, broken/unterminated JSON), `resolution`, and `extractMedia` (duplicate entries, best video by resolution with ties keeping page order, largest picture by area, entries without a url, image-only and mixed stories, slides that are dropped keeping the others' numbers, the no-`items` fallback, escaped slashes).
 - Fixtures are built inside the tests with made-up hosts. Tests get the real host from the exported `HOSTS` in `normalize.ts` so the brand name stays out of every other file (see the naming rule above).
 - The suite was checked by deliberately breaking the code (reversed sort orders, a narrower resolution pattern, ignoring escapes, no lowercasing, accepting look-alike hosts, allowing reserved paths, and so on); each break made at least one test fail.
-- When changing `src/lib`, add or adjust a test in the same change. UI components have no unit tests yet.
+- `clipboard.test.ts` covers `writeClipboard` with a stubbed `navigator` and `document` (API path, textarea fallback, refusal, throw). `tools.test.ts` checks the `TOOLS` wiring.
+- When changing `src/lib`, a component or `App.tsx`, add or adjust a test in the same change.
 
-**Browser checks** for the UI:
+**Component tests** (`src/components/*.test.tsx`, `src/hooks/useCopy.test.tsx`, `src/App.test.tsx`; jsdom, `@testing-library/react` and `user-event`):
+
+- Each file opts in with a `// @vitest-environment jsdom` first line, so the `src/lib` tests stay in plain Node. There is no global setup file, so each file calls `afterEach(cleanup)` itself.
+- `src/test/fixtures.ts` has `makeSlide` / `imageSlide`. `writeClipboard` is mocked with `vi.mock('../lib/clipboard.ts')` wherever copy is clicked. jsdom has no media playback, so `SlideMedia.test.tsx` stubs `HTMLMediaElement.prototype.play`.
+- `App.tsx` reads the address and fragment **once at import** and rewrites the URL, so `App.test.tsx` sets the address with `history.replaceState`, calls `vi.resetModules()` and imports a fresh `App` per test (and stubs `matchMedia`, which jsdom lacks).
+- Every page stays mounted (`hidden`), so a plain text query also finds text on hidden pages: scope a query to its page, or check `closest('[hidden]')`.
+- `MediaTool.test.tsx` covers Generate, Copy, Extract, the empty-field errors, the × buttons, the thumbnail-first start, the derived global switcher (all, one slide alone, image fallback, all-images hidden, re-extract), and the bookmark page. Checked by breaking the code on purpose (the start view, clearing overrides, `every` to `some`, the all-images rule, the same-page click, the handoff, the listener cleanup, the extractor wiring); each break failed a test.
+- Not covered by tests: look and layout, real media playback, the real clipboard, and the real site (only a browser shows those).
+
+**Browser checks** for the UI (look and layout; behavior is covered by the component tests):
 
 - Run the dev server and drive the page in a browser. Set React-controlled fields via the native value setter plus an `input` event (`Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el, v)`), then click.
 - A real saved story page is needed as input (~0.5 MB HTML). Keep it **out of the repo**; for testing, copy it temporarily into `public/` and delete it afterwards.
